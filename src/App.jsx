@@ -10,7 +10,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 const CATEGORIES = [
   { id: 'all', label: '全部單字', emoji: '📚' },
@@ -23,7 +23,6 @@ const CATEGORIES = [
 ]
 
 const INITIAL_WORDS = [
-  // 基本救急
   {
     id: 'w1',
     category: 'basic',
@@ -67,7 +66,7 @@ const INITIAL_WORDS = [
     vi: 'Tôi không hiểu',
     kk: '/toɪ xoŋ hiːu/',
     homophone: '多伊 空 曉',
-    toneTip: '「曉」音調轉折上揚，比手勢搭配很好用',
+    toneTip: '「曉」音調轉折上揚，搭配擺手很好用',
   },
   {
     id: 'w6',
@@ -78,7 +77,6 @@ const INITIAL_WORDS = [
     homophone: '娘 維 欣 額 兜',
     toneTip: '講「Nhà vệ sinh（娘維欣）」當地人就懂',
   },
-  // 機場通關
   {
     id: 'w7',
     category: 'airport',
@@ -106,7 +104,6 @@ const INITIAL_WORDS = [
     homophone: '多伊 悶 朵伊 田',
     toneTip: '在銀樓或機場換匯櫃檯使用',
   },
-  // 叫車移動
   {
     id: 'w10',
     category: 'transport',
@@ -129,12 +126,11 @@ const INITIAL_WORDS = [
     id: 'w12',
     category: 'transport',
     zh: '直走 / 左轉 / 右轉',
-    vi: 'Đi thẳng / Rẽ trái / Rẽ phải',
-    kk: '/diː tʰɑŋ / zɛ tʃɑɪ / zɛ fɑɪ/',
-    homophone: '滴 躺 / 耶 摘 / 耶 派',
-    toneTip: '指引 Grab 司機方向超實用',
+    vi: 'Đi thẳng / Quẹo trái / Quẹo phải',
+    kk: '/diː tʰɑŋ / kwɛo tʃɑɪ / kwɛo fɑɪ/',
+    homophone: '滴 躺 / 乖 摘 / 乖 派',
+    toneTip: '南越口語左右轉常說 Quẹo（北越說 Rẽ）',
   },
-  // 餐廳點餐
   {
     id: 'w13',
     category: 'food',
@@ -151,7 +147,7 @@ const INITIAL_WORDS = [
     vi: 'Không ngò rí',
     kk: '/xoŋ ŋɔː ziː/',
     homophone: '空 哦 李',
-    toneTip: '胡志明市香菜叫 ngò rí；北越叫 rau mùi（柔慕伊）',
+    toneTip: '胡志明市香菜叫 ngò rí；北越叫 rau mùi',
   },
   {
     id: 'w15',
@@ -180,7 +176,6 @@ const INITIAL_WORDS = [
     homophone: '翁 瓜',
     toneTip: '稱讚老闆料理好吃，對方會超開心',
   },
-  // 咖啡手搖
   {
     id: 'w18',
     category: 'cafe',
@@ -208,15 +203,14 @@ const INITIAL_WORDS = [
     homophone: '一 登，一 達',
     toneTip: '越南飲料偏甜，這句必學',
   },
-  // 購物飯店
   {
     id: 'w21',
     category: 'shop',
-    zh: '太貴了，算便宜一點吧',
-    vi: 'Đắt quá, giảm giá đi',
-    kk: '/dɑt kwɑː jɑːm zɑː diː/',
-    homophone: '達 瓜，減 雜 滴',
-    toneTip: '逛濱城市場殺價專用，語氣笑笑的講',
+    zh: '太貴了，算便宜一點吧（南越）',
+    vi: 'Mắc quá, giảm giá đi',
+    kk: '/mɑk kwɑː jɑːm zɑː diː/',
+    homophone: '媽 瓜，減 雜 滴',
+    toneTip: '胡志明市說 Mắc quá（北越說 Đắt quá），笑笑講更好殺價',
   },
   {
     id: 'w22',
@@ -247,7 +241,7 @@ const INITIAL_WORDS = [
   },
 ]
 
-const STORAGE_WORDS = 'vietgo_words_v1'
+const STORAGE_WORDS = 'vietgo_words_v2'
 const STORAGE_STARS = 'vietgo_stars_v1'
 
 export default function App() {
@@ -277,6 +271,7 @@ export default function App() {
   const [speakingId, setSpeakingId] = useState(null)
   const [showAdd, setShowAdd] = useState(false)
   const [toast, setToast] = useState('')
+  const audioRef = useRef(null)
 
   const [draft, setDraft] = useState({
     category: 'food',
@@ -305,26 +300,49 @@ export default function App() {
 
   function notify(msg) {
     setToast(msg)
-    window.setTimeout(() => setToast(''), 2200)
+    window.setTimeout(() => setToast(''), 2500)
   }
 
-  function speakVietnamese(item) {
+  function fallbackDeviceVietnamese(cleanText, itemId) {
     if (!('speechSynthesis' in window)) {
-      notify('此瀏覽器不支援語音，請點右側 Google 發音')
+      setSpeakingId(null)
+      notify('連線不穩，請直接點右側「Google 怎麼念」')
+      return
+    }
+    const voices = window.speechSynthesis.getVoices()
+    const viVoice = voices.find((v) => v.lang.toLowerCase().includes('vi'))
+    if (!viVoice) {
+      setSpeakingId(null)
+      notify('網路語音暫時忙碌，請點右側「Google 怎麼念」')
       return
     }
     window.speechSynthesis.cancel()
-    const cleanText = item.vi.replace(/\//g, '，')
     const utterance = new SpeechSynthesisUtterance(cleanText)
+    utterance.voice = viVoice
     utterance.lang = 'vi-VN'
     utterance.rate = 0.85
-    setSpeakingId(item.id)
     utterance.onend = () => setSpeakingId(null)
-    utterance.onerror = () => {
-      setSpeakingId(null)
-      notify('若沒聽到聲音，請點右側「Google 怎麼念」')
-    }
+    utterance.onerror = () => setSpeakingId(null)
+    setSpeakingId(itemId)
     window.speechSynthesis.speak(utterance)
+  }
+
+  function speakVietnamese(item) {
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current = null
+    }
+    const cleanText = item.vi.replace(/\//g, '，')
+    const audio = new Audio(`/api/tts?text=${encodeURIComponent(cleanText)}`)
+    audioRef.current = audio
+    setSpeakingId(item.id)
+
+    audio.onended = () => setSpeakingId(null)
+    audio.onerror = () => fallbackDeviceVietnamese(cleanText, item.id)
+
+    audio.play().catch(() => {
+      fallbackDeviceVietnamese(cleanText, item.id)
+    })
   }
 
   function googleTranslateUrl(viText) {
@@ -384,7 +402,6 @@ export default function App() {
 
   return (
     <div className="mx-auto min-h-screen max-w-md bg-[#FAF7F2] pb-20 shadow-sm">
-      {/* 頂部 App 標題列 */}
       <header className="sticky top-0 z-20 border-b border-[#EAE2D6] bg-[#FAF7F2]/95 px-4 pt-4 pb-3 backdrop-blur">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -393,7 +410,7 @@ export default function App() {
             </span>
             <div>
               <h1 className="text-base font-bold tracking-tight text-[#1E2933]">VietGo 越南旅遊單字</h1>
-              <p className="text-xs text-[#6B645C]">1/28 出發隨身卡 · 諧音＋Google發音</p>
+              <p className="text-xs text-[#6B645C]">1/28 出發隨身卡 · Google真人發音</p>
             </div>
           </div>
 
@@ -409,7 +426,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* 搜尋列 ＋ 星號篩選 */}
         <div className="mt-3 flex gap-2">
           <div className="relative flex-1">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8178]" />
@@ -434,7 +450,6 @@ export default function App() {
           </button>
         </div>
 
-        {/* 情境分類橫向滑動條 */}
         <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
           {CATEGORIES.map((cat) => {
             const active = category === cat.id
@@ -454,7 +469,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* 新增單字抽屜表單 */}
       {showAdd ? (
         <form onSubmit={handleAddWord} className="m-4 space-y-2.5 rounded-2xl border border-[#D8CFC2] bg-white p-4 shadow-md">
           <div className="flex items-center justify-between">
@@ -519,7 +533,6 @@ export default function App() {
         </form>
       ) : null}
 
-      {/* 單字卡片列表 */}
       <main className="space-y-3 px-4 pt-4">
         <div className="flex items-center justify-between text-xs text-[#6B645C]">
           <span>共 {filteredWords.length} 張單字卡</span>
@@ -582,7 +595,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* 越南文與 KK / 諧音提示區 */}
                 <div className="mt-2 rounded-xl bg-[#F7F4EF] px-3.5 py-2.5">
                   <p className="text-xl font-bold tracking-wide text-[#1F4D3A]">{item.vi}</p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
@@ -596,7 +608,6 @@ export default function App() {
                   {item.toneTip ? <p className="mt-1.5 text-xs text-[#6B645C]">💡 {item.toneTip}</p> : null}
                 </div>
 
-                {/* 雙重發音按鈕區 */}
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -608,7 +619,7 @@ export default function App() {
                     }`}
                   >
                     <Volume2 size={15} />
-                    {isSpeaking ? '朗讀中...' : '直接聽發音'}
+                    {isSpeaking ? '發音中...' : '直接聽發音'}
                   </button>
 
                   <a
